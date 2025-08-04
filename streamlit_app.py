@@ -1,151 +1,139 @@
 import streamlit as st
-import pandas as pd
-import math
-from pathlib import Path
+import os
 
-# Set the title and favicon that appear in the Browser's tab bar.
-st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
+# --- Funciones de Cifrado/Descifrado de Escítala ---
+
+def escitala_cifrar(mensaje, columnas):
+    """Cifra un mensaje usando la técnica de la escítala espartana con relleno obligatorio"""
+    mensaje = mensaje.replace(" ", "").upper()  # Eliminar espacios y convertir a mayúsculas
+    longitud_original = len(mensaje)  # Guardamos la longitud original
+    filas = -(-longitud_original // columnas)  # Redondeo hacia arriba
+    matriz = [['' for _ in range(columnas)] for _ in range(filas)]
+
+    # Llenar la matriz en orden fila-columna con relleno obligatorio
+    index = 0
+    for i in range(filas):
+        for j in range(columnas):
+            if index < longitud_original:
+                matriz[i][j] = mensaje[index]
+                index += 1
+            else:
+                matriz[i][j] = 'X'  # Se agrega relleno obligatorio
+
+    # Leer en orden columna-fila para cifrar
+    texto_cifrado = ''.join(matriz[i][j] for j in range(columnas) for i in range(filas))
+
+    return texto_cifrado, matriz
+
+def escitala_descifrar(mensaje_cifrado, columnas):
+    """Descifra un mensaje cifrado con la escítala eliminando el relleno"""
+    filas = -(-len(mensaje_cifrado) // columnas)  # Redondeo hacia arriba
+    matriz = [['' for _ in range(columnas)] for _ in range(filas)]
+
+    # Llenar la matriz en orden columna-fila (proceso inverso al cifrado)
+    index = 0
+    for j in range(columnas):
+        for i in range(filas):
+            if index < len(mensaje_cifrado):
+                matriz[i][j] = mensaje_cifrado[index]
+                index += 1
+
+    # Leer en orden fila-columna para descifrar correctamente
+    texto_descifrado = ''.join(matriz[i][j] for i in range(filas) for j in range(columnas))
+
+    # Eliminar caracteres de relleno ('X' al final)
+    return texto_descifrado.rstrip("X")
+
+# --- Interfaz de Usuario de Streamlit ---
+
+st.set_page_config(page_title="Cifrador de Escítala", layout="centered")
+
+# Modificación aquí: solo un candado al inicio del título
+st.title("🔐 Cifrador de Escítala Espartana")
+st.markdown("---")
+st.write("Script desarrollado por **Marcos Sebastian Cunioli** - Especialista en Ciberseguridad")
+st.markdown("---")
+
+# Sección de Cifrado
+st.header("Cifrar Mensaje")
+mensaje_original = st.text_area("Ingrese el mensaje a cifrar:", height=100, key="cifrar_mensaje")
+columnas_cifrado = st.number_input(
+    "Ingrese el número de columnas (clave para cifrado):",
+    min_value=1,
+    value=5,
+    step=1,
+    key="cifrar_columnas"
 )
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+if st.button("Cifrar Mensaje", key="btn_cifrar"):
+    if mensaje_original and columnas_cifrado > 0:
+        texto_cifrado, matriz_cifrado = escitala_cifrar(mensaje_original, columnas_cifrado)
+        st.success(f"**Texto cifrado:** `{texto_cifrado}`")
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+        st.subheader("Matriz utilizada para el cifrado:")
+        matriz_str = ""
+        for fila in matriz_cifrado:
+            matriz_str += " ".join(fila) + "\n"
+        st.code(matriz_str)
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
-
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
-
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
-
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
-    )
-
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
-
-    return gdp_df
-
-gdp_df = get_gdp_data()
-
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
-
-''
-''
-
-
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
-
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
+        # Botón para descargar el texto cifrado
+        st.download_button(
+            label="Descargar Texto Cifrado",
+            data=texto_cifrado,
+            file_name="mensaje_cifrado.txt",
+            mime="text/plain"
         )
+    else:
+        st.warning("Por favor, ingrese un mensaje y un número de columnas válido para cifrar.")
+
+st.markdown("---")
+
+# Sección de Descifrado
+st.header("Descifrar Mensaje")
+
+# Opción para descifrar directamente o desde archivo
+opcion_descifrado = st.radio(
+    "¿Cómo desea descifrar el mensaje?",
+    ("Ingresar texto cifrado directamente", "Cargar desde un archivo"),
+    key="opcion_descifrado"
+)
+
+if opcion_descifrado == "Ingresar texto cifrado directamente":
+    mensaje_cifrado_input = st.text_area("Ingrese el texto cifrado:", height=100, key="descifrar_input")
+    columnas_descifrado_input = st.number_input(
+        "Ingrese el número de columnas (clave para descifrado):",
+        min_value=1,
+        value=5,
+        step=1,
+        key="descifrar_columnas_input"
+    )
+    if st.button("Descifrar Texto", key="btn_descifrar_input"):
+        if mensaje_cifrado_input and columnas_descifrado_input > 0:
+            texto_descifrado = escitala_descifrar(mensaje_cifrado_input, columnas_descifrado_input)
+            st.info(f"**Texto descifrado:** `{texto_descifrado}`")
+        else:
+            st.warning("Por favor, ingrese el texto cifrado y el número de columnas para descifrar.")
+
+elif opcion_descifrado == "Cargar desde un archivo":
+    archivo_cargado = st.file_uploader("Cargue un archivo de texto (.txt) con el mensaje cifrado:", type="txt", key="file_uploader")
+    columnas_descifrado_file = st.number_input(
+        "Ingrese el número de columnas (clave para descifrado del archivo):",
+        min_value=1,
+        value=5,
+        step=1,
+        key="descifrar_columnas_file"
+    )
+    if st.button("Descifrar Archivo", key="btn_descifrar_file"):
+        if archivo_cargado is not None and columnas_descifrado_file > 0:
+            # Leer el contenido del archivo
+            contenido_archivo = archivo_cargado.read().decode("utf-8").strip()
+            if contenido_archivo:
+                texto_descifrado = escitala_descifrar(contenido_archivo, columnas_descifrado_file)
+                st.info(f"**Texto descifrado desde archivo:** `{texto_descifrado}`")
+            else:
+                st.error("El archivo cargado está vacío o no se pudo leer.")
+        else:
+            st.warning("Por favor, cargue un archivo y un número de columnas válido para descifrar.")
+
+st.markdown("---")
+st.markdown("Una herramienta de criptografía clásica para fines educativos y demostrativos.")
